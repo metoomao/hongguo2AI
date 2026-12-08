@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>红果小剧场</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="paper-noise"></div>
+
+<div id="app">
+  <aside class="rail">
+    <div class="logo" title="红果小剧场">
+      <span>果</span>
+    </div>
+
+    <nav class="rail-nav">
+      <button class="rail-btn" data-nav="/home" title="首页">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 11.2 12 4.4l8 6.8V19a1.6 1.6 0 0 1-1.6 1.6h-3.6v-5.2H9.2V20.6H5.6A1.6 1.6 0 0 1 4 19z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+        <em>首页</em>
+      </button>
+      <button class="rail-btn" data-nav="/search" title="找剧">
+        <svg viewBox="0 0 24 24" width="22" height="22"><circle cx="10.6" cy="10.6" r="6.2" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="m15.4 15.4 4.4 4.4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        <em>找剧</em>
+      </button>
+      <button class="rail-btn" data-nav="/library" title="追剧">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M6.4 4.6h9.4a1.6 1.6 0 0 1 1.6 1.6v13.2L12 15.9l-5.4 3.5V6.2a1.6 1.6 0 0 1 1.6-1.6z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+        <em>追剧</em>
+      </button>
+      <button class="rail-btn" data-nav="/actors" title="演员">
+        <svg viewBox="0 0 24 24" width="22" height="22"><circle cx="12" cy="8.6" r="3.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M4.8 20c.6-3.7 3.6-6.2 7.2-6.2s6.6 2.5 7.2 6.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+        <em>演员</em>
+      </button>
+    </nav>
+
+    <div class="rail-foot">
+      <button class="rail-btn small" data-nav="/settings" title="设置">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+      <span class="version" id="rail-version">v1.0</span>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <!-- 解码器缺失提示条：挂在滚动容器外面，滚多远都看得见 -->
+    <div id="dec-banner" class="dec-banner hidden"></div>
+    <main id="view" class="view"></main>
+  </div>
+</div>
+
+<div id="player" class="player hidden" aria-hidden="true">
+  <div class="player-stage" id="player-stage">
+    <!-- 视频 + 弹幕包成一整块“胶片”，上下滑切集时整块垂直滑动（轮播效果） -->
+    <div class="ep-reel" id="ep-reel">
+      <video id="video" playsinline preload="metadata"></video>
+      <div class="danmaku-layer" id="danmaku-layer"></div>
+    </div>
+
+    <div class="ep-swipe-tip" id="ep-swipe-tip"></div>
+
+    <div class="player-loading" id="player-loading">
+      <div class="ring"><svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="18" class="ring-bg"/><circle cx="22" cy="22" r="18" class="ring-fg" id="ring-fg"/></svg></div>
+      <p id="loading-text">正在取片…</p>
+      <span id="loading-sub">首次播放要下载并解密，稍等几秒</span>
+    </div>
+
+    <div class="player-error hidden" id="player-error">
+      <span class="emoji">🎬</span>
+      <h3 id="playerr-title">放不出来</h3>
+      <p id="playerr-text"></p>
+      <div class="playerr-actions hidden" id="playerr-actions"></div>
+      <button class="btn" id="playerr-retry">重试</button>
+    </div>
+
+    <div class="player-top" id="player-top">
+      <button class="icon-btn" id="btn-back">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M14.4 5.6 8 12l6.4 6.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <div class="player-title">
+        <h4 id="ptitle">片名</h4>
+        <span id="pep">第 1 集</span>
+      </div>
+    </div>
+
+    <div class="player-bar" id="player-bar">
+      <div class="pbar" id="pbar"><div class="pbar-fill" id="pbar-fill"></div><div class="pbar-knob" id="pbar-knob"></div></div>
+      <div class="player-controls">
+        <button class="icon-btn" id="btn-play" title="播放/暂停">
+          <svg viewBox="0 0 24 24" width="22" height="22" id="ico-play"><path d="M8 5.4 19 12 8 18.6z" fill="currentColor"/></svg>
+          <svg viewBox="0 0 24 24" width="22" height="22" id="ico-pause" class="hidden"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor"/></svg>
+        </button>
+        <span class="time" id="ptime">00:00 / 00:00</span>
+        <div class="spacer"></div>
+        <div class="dm-picker" id="dm-picker">
+          <button class="chip small-chip dm-btn" id="btn-danmaku" title="弹幕开关（D）">
+            <span class="dm-word">弹</span>
+          </button>
+          <button class="icon-btn dm-gear" id="btn-dm-set" title="弹幕设置">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+
+          <div class="dm-panel hidden" id="dm-panel">
+            <div class="dmp-row">
+              <span class="dmp-title">在视频上显示弹幕</span>
+              <button class="dmp-switch" id="dmp-on" role="switch" aria-checked="true"><i></i></button>
+            </div>
+            <div class="dmp-split"></div>
+            <div class="dmp-block">
+              <div class="dmp-head"><span>弹幕密度</span><b id="dmp-level-name">满屏</b></div>
+              <input class="dmp-range" type="range" id="dmp-level" min="0" max="4" step="1" value="0">
+              <div class="dmp-scale"><span>多</span><span>少</span></div>
+              <p class="dmp-note" id="dmp-level-note">全部弹幕，铺满整个画面</p>
+            </div>
+            <div class="dmp-block">
+              <div class="dmp-head"><span>显示区域</span><b id="dmp-area-name">智能</b></div>
+              <div class="dmp-seg" id="dmp-area">
+                <button data-v="auto" class="on">智能</button>
+                <button data-v="full">全屏</button>
+                <button data-v="top">上半</button>
+                <button data-v="bottom">下半</button>
+              </div>
+            </div>
+            <div class="dmp-block">
+              <div class="dmp-head"><span>字号</span></div>
+              <div class="dmp-seg" id="dmp-size">
+                <button data-v="0">小</button>
+                <button data-v="1" class="on">中</button>
+                <button data-v="2">大</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="pop-picker">
+          <button class="chip small-chip" id="btn-speed-menu" title="播放倍速（[ 减速 / ] 加速）">1.0X</button>
+          <div class="pop-menu hidden" id="speed-menu"></div>
+        </div>
+        <div class="pop-picker">
+          <button class="chip small-chip" id="btn-quality-menu">720P</button>
+          <div class="pop-menu hidden" id="quality-menu"></div>
+        </div>
+        <div class="vol-picker" id="vol-picker">
+          <button class="vol-btn" id="btn-vol" title="音量（点按静音，滚轮或 ↑↓ 调节）" aria-label="音量">
+            <svg viewBox="0 0 24 24" width="17" height="17" class="vol-ico" id="ico-vol-hi"><path d="M4.6 9.4h3.1L12.4 5.9v12.2L7.7 14.6H4.6z" fill="currentColor"/><path d="M15.6 8.7a4.6 4.6 0 0 1 0 6.6M18.2 6.2a8.2 8.2 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <svg viewBox="0 0 24 24" width="17" height="17" class="vol-ico hidden" id="ico-vol-low"><path d="M4.6 9.4h3.1L12.4 5.9v12.2L7.7 14.6H4.6z" fill="currentColor"/><path d="M15.6 8.7a4.6 4.6 0 0 1 0 6.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <svg viewBox="0 0 24 24" width="17" height="17" class="vol-ico hidden" id="ico-vol-off"><path d="M4.6 9.4h3.1L12.4 5.9v12.2L7.7 14.6H4.6z" fill="currentColor"/><path d="m16.1 9.3 4.5 5.4M20.6 9.3l-4.5 5.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+          <div class="vol-panel hidden" id="vol-panel">
+            <div class="vol-head"><span>音量</span><b id="vol-pct">90%</b></div>
+            <input class="vol-range" id="vol-range" type="range" min="0" max="100" step="1" value="90">
+            <div class="vol-foot">
+              <button class="vol-tip" id="vol-mute">静音</button>
+              <button class="vol-tip" id="vol-max">最大</button>
+            </div>
+          </div>
+        </div>
+        <button class="chip small-chip" id="btn-listeplist">选集</button>
+        <button class="icon-btn" id="btn-full" title="全屏">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- 全屏时右侧面板不显示，选集改成这块浮层 -->
+    <div class="fs-eps hidden" id="fs-eps">
+      <div class="fs-eps-head">
+        <span>选集<b id="fs-eps-count"></b></span>
+        <button class="icon-btn" id="fs-eps-close">✕</button>
+      </div>
+      <div class="ep-groups" id="fs-eps-groups"></div>
+      <div class="ep-list" id="fs-eps-list"></div>
+    </div>
+  </div>
+
+  <aside class="player-side" id="player-side">
+    <button class="icon-btn side-close" id="side-close" title="收起面板">✕</button>
+    <div class="side-hero">
+      <div class="side-poster">
+        <div class="side-cover-fallback" id="side-cover-fallback">果</div>
+        <img id="side-cover-img" alt="">
+      </div>
+      <div class="side-hero-info">
+        <h4 id="side-title">片名</h4>
+        <div class="side-tags" id="side-tags"></div>
+        <button class="side-follow" id="side-follow">♡ 追剧</button>
+      </div>
+    </div>
+    <div class="side-desc" id="side-desc">
+      <div class="side-desc-text" id="side-desc-text"></div>
+      <button class="side-detail-toggle" id="side-detail-toggle">展开详细 ▾</button>
+    </div>
+    <div class="side-tabs">
+      <button class="side-tab on" data-tab="episodes">选集</button>
+      <button class="side-tab" data-tab="comments">评论 <b id="tab-comment-count">0</b></button>
+      <button class="side-tab" data-tab="danmaku">弹幕 <b id="tab-danmaku-count">0</b></button>
+    </div>
+    <div class="side-body">
+      <section class="side-pane" id="pane-episodes">
+        <div class="ep-groups" id="ep-groups"></div>
+        <div class="ep-list" id="ep-list"></div>
+      </section>
+      <section class="side-pane hidden" id="pane-comments">
+        <div class="side-hint">剧评来自整部剧的观众，可以一直往下翻</div>
+        <div class="comment-list" id="comment-list"></div>
+        <button class="side-more hidden" id="comment-more">加载更多评论</button>
+      </section>
+      <section class="side-pane hidden" id="pane-danmaku">
+        <div class="side-hint">开关和密度在播放器控制栏的「弹」按钮里 · 点一条弹幕可以跳到那一秒</div>
+        <div class="danmaku-list" id="danmaku-list"></div>
+        <button class="side-more hidden" id="danmaku-more">加载更多弹幕</button>
+      </section>
+    </div>
+  </aside>
+</div>
+
+<div id="veil" class="veil hidden"><div class="veil-ring"></div><p id="veil-text">正在重启…</p></div>
+<div id="toast" class="toast"></div>
+<div id="dialog" class="dialog hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

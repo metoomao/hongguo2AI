@@ -1,0 +1,22 @@
+# ---- 构建产物 ----
+/dist/
+*.exe
+
+# ---- 本地环境 / 工具链（体积大，且和本机绑定） ----
+/_env/
+/.workbuddy/
+
+# ---- 调试草稿：浏览器配置、抓下来的封面/媒体、临时二进制 ----
+/_dev/
+
+# ---- 运行时数据（程序自己在 %APPDATA% 里也会生成一份） ----
+/app/_dev/
+/app/anonymous.json
+/app/sample_head.mp4
+
+# ---- 仅作参考的上游仓库（不参与构建） ----
+/_ref/MyDouyin/
+/_ref/openhongguo/.git-upstream/
+
+# ---- 日志 ----
+*.log
