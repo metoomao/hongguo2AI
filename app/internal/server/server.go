@@ -14,6 +14,7 @@ import (
 	"hongguo-pc/internal/hg"
 	"hongguo-pc/internal/media"
 	"hongguo-pc/internal/store"
+	"hongguo-pc/internal/update"
 )
 
 type Server struct {
@@ -30,6 +31,10 @@ type Server struct {
 	// Restart 由 main 注入：重启整个程序。
 	// 装完 HEVC 扩展只有重开一个 WebView2 才生效。
 	Restart func()
+	// Update 是版本更新器；Quit 用于替换完 exe 后退出当前进程。
+	// 两者都由 main 注入，nil 时相关接口返回 501。
+	Update *update.Client
+	Quit   func(code int)
 
 	// 封面代理的运行时状态（惰性初始化，见 cover.go）：
 	// 专用连接池、解码限流、同 key 抓取去重。
@@ -71,6 +76,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/decoder/repair", s.handleDecoderRepair)
 	mux.HandleFunc("/api/decoder/reveal", s.handleDecoderReveal)
 	mux.HandleFunc("/api/restart", s.handleRestart)
+	mux.HandleFunc("/api/update", s.handleUpdateState)
+	mux.HandleFunc("/api/update/check", s.handleUpdateCheck)
+	mux.HandleFunc("/api/update/download", s.handleUpdateDownload)
+	mux.HandleFunc("/api/update/apply", s.handleUpdateApply)
+	mux.HandleFunc("/api/update/page", s.handleUpdatePage)
 	mux.HandleFunc("/media", s.handleMedia)
 	mux.HandleFunc("/cover", s.handleCover)
 	mux.Handle("/", s.staticHandler())

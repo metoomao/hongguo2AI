@@ -114,6 +114,13 @@ body{
 .dec-close{border:0;background:transparent;cursor:pointer;color:var(--ink);font-size:13px;font-weight:900;padding:2px 4px;opacity:.6}
 .dec-close:hover{opacity:1}
 
+/* 更新提示条：跟解码器那条同一个骨架，换成纸白底 + 红字，免得两条黄条叠在一起 */
+.dec-banner.upd{background:var(--paper);border-color:var(--ink);box-shadow:1px 1px 0 var(--ink);margin-top:8px}
+.dec-banner.upd .dec-icon{background:var(--red);color:var(--paper)}
+/* 更新下载进度条 */
+.upd-bar{height:10px;background:#fff;border:2px solid var(--ink);border-radius:999px;margin-top:12px;overflow:hidden}
+.upd-bar i{display:block;height:100%;background:var(--red);border-radius:999px;transition:width .25s linear}
+
 /* ---------- headers ---------- */
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin:6px 0 22px}
 .page-title{

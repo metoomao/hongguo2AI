@@ -21,24 +21,30 @@ import (
 	"hongguo-pc/internal/native"
 	"hongguo-pc/internal/server"
 	"hongguo-pc/internal/store"
+	"hongguo-pc/internal/update"
 	"hongguo-pc/internal/web"
 )
 
-const version = "1.0.0"
+const version = "1.1.0"
 
 func main() {
 	route := ""
 	debug := false
 	waitOld := false
+	updateURL := ""
 	for _, a := range os.Args[1:] {
-		switch a {
-		case "-debug", "--debug":
+		switch {
+		case a == "-debug" || a == "--debug":
 			debug = true
 			continue
-		case "-wait":
+		case a == "-wait":
 			// 重启时新进程先等一下，等老进程把 WebView2 的用户数据目录和
 			// 窗口类彻底释放，否则新建控制器会直接失败。
 			waitOld = true
+			continue
+		case strings.HasPrefix(a, "-update-url="):
+			// 换更新清单地址：调试自建清单，或者 GitHub 被墙时走镜像。
+			updateURL = strings.TrimSpace(strings.TrimPrefix(a, "-update-url="))
 			continue
 		}
 		if !strings.HasPrefix(a, "-") && route == "" {
@@ -96,6 +102,20 @@ func main() {
 	listCache := store.OpenListCache(filepath.Join(dataDir, "lists.json"))
 	webFS := web.FS()
 
+	// 版本更新：清单和下载好的 exe 都放在 dataDir/update 下。
+	// HG_UPDATE_URL 可以换清单地址（调试、或走自建镜像）。
+	upd := update.New(filepath.Join(dataDir, "update"), version, logger)
+	if u := os.Getenv("HG_UPDATE_URL"); u != "" {
+		upd.SetManifestURL(u)
+		logger.Println("更新清单地址改用", u)
+	}
+	if updateURL != "" {
+		upd.SetManifestURL(updateURL)
+		logger.Println("更新清单地址改用", updateURL)
+	}
+	// 上次更新替换留下的 .old：能删就说明老进程已经退干净了。
+	update.Cleanup("")
+
 	srv := &server.Server{
 		HG:      hgClient,
 		Media:   mm,
@@ -105,6 +125,8 @@ func main() {
 		Version: version,
 		Log:     logger,
 		Cache:   listCache,
+		Update:  upd,
+		Quit:    os.Exit,
 	}
 	// 重启：装完解码器要重开进程才生效（MFT 是进程启动时才枚举的）。
 	srv.Restart = func() { restartSelf(route, debug, logger) }

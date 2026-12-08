@@ -1,31 +1,19 @@
 # 红果小剧场 · PC 版
 
-一个 8.6 MB 的 Windows 单文件小程序，把「红果免费短剧」的片库搬进桌面。
+一个 Windows 单文件小程序，把「红果免费短剧」的片库搬进桌面。
 界面是卡片 + 贴纸 + 手绘描边的纸感风格：票根胶带、歪斜卡片、硬阴影。
 
 ```
-dist/红果小剧场.exe      ← 双击就能用，不需要安装
+红果小剧场.exe      ← 双击就能用，不需要安装
 ```
 
 ## 下载
 
-最新版在 [Releases](https://github.com/metoomao/hongguo2AI/releases/latest)：
+到 [Releases](https://github.com/metoomao/hongguo2AI/releases/latest) 下载最新版。主程序免安装；如果画面全黑、有声音没画面，再装 Release 里的 HEVC 解码器。
 
-| 文件 | 说明 |
-|---|---|
-| `HongguoTheatre.exe` | 主程序（即 `红果小剧场.exe`），免安装，9.1 MB |
-| `HEVC-VideoExtension-x64.appx` | HEVC 解码器，只在画面全黑 / 有声音没画面时需要 |
-| `update.json` | 版本清单：版本号、大小、SHA-256、下载直链 |
+> 最新版本号、更新说明、下载直链、文件大小、SHA-256 会随发版变化，这里不写死。需要这些信息的 AI 助手请使用仓库内的 `.workbuddy/skills/hongguo-release` skill 实时查询；它可以从 Release 的 `update.json` 一次读到全部字段，且与程序内的自动更新器同源。
 
-三条固定直链（走 `latest` 重定向，不占 API 配额，可以直接拿来写自动更新）：
-
-```
-https://github.com/metoomao/hongguo2AI/releases/latest/download/HongguoTheatre.exe
-https://github.com/metoomao/hongguo2AI/releases/latest/download/HEVC-VideoExtension-x64.appx
-https://github.com/metoomao/hongguo2AI/releases/latest/download/update.json
-```
-
-> GitHub 会把 Release 附件名里的非 ASCII 字符过滤掉（`红果小剧场.exe` 会被存成 `default.exe`），所以附件统一用 ASCII 名。下载后改回 `红果小剧场.exe` 更顺手，不改也能跑。
+> GitHub 会过滤 Release 附件名里的非 ASCII 字符，所以附件统一用 ASCII 名（`HongguoTheatre.exe` 即主程序，下载后改回 `红果小剧场.exe` 更顺手，不改也能跑）。
 
 ## 能做什么
 

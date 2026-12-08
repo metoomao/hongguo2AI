@@ -15,6 +15,9 @@ const state = {
   decAt: 0, // 上一次探测完成的时间（失败也算）：设置页靠它区分「还没查」和「查不到」
   decFresh: false, // 本次运行刚装好/修好解码器：要提示重开程序
   decBusy: false,
+  upd: null,       // 版本更新状态快照（/api/update）
+  updPoll: 0,      // 下载期间轮询进度的定时器
+  updSkip: '',     // 用户点过「先不管」的那个版本号：本次运行不再弹提示条
 };
 
 const QUALITIES = ['1080p', '720p', '540p', '480p', '360p'];
@@ -1491,6 +1494,9 @@ async function renderSettings() {
   }).catch(() => {});
   loadDecoder().then(() => { if ($('#dec-body')) paintDecPanel(); });
   api('/api/config').then(c => { state.cfg = c; patchSettingsStats(); }).catch(() => {});
+  // 版本：先用内存快照画，再后台查一次（6 小时内直接吃缓存，不会每次都回源）
+  api('/api/update').then(u => { state.upd = u; paintUpdPanel(); paintUpdBanner(); }).catch(() => {});
+  updCheck(false).catch(() => {});
 }
 
 // 设置页的结构。cfg / d 允许为空：空的时候显示占位，取回来再补。
@@ -1576,6 +1582,12 @@ function settingsHTML(st, cfg, d) {
       </div>
     </div>
 
+    <div class="panel">
+      <h3>版本更新</h3>
+      <p class="hint">从 GitHub Releases 查新版本，后台静默检查，不挡启动。下载完先核对 SHA-256 再替换；替换失败（占用、权限、新版本起不来）会自动回滚到原来的 exe。</p>
+      <div id="upd-body">${updPanelBodyHTML(state.upd)}</div>
+    </div>
+
     <p style="text-align:center;font-size:12px;color:var(--ink-3);font-weight:700;margin:26px 0 0">
       红果小剧场 ${esc(cfg.version || '')} · 非官方客户端，内容版权归红果短剧所有
     </p>
@@ -1595,6 +1607,7 @@ function bindSettings(st) {
   });
 
   bindDecButtons();
+  bindUpdBtns();
   const setVol = $('#set-vol');
   if (setVol) {
     setVol.style.setProperty('--fill', setVol.value + '%');
@@ -1812,6 +1825,206 @@ function bindDecButtons() {
   if (rep) rep.onclick = () => repairDecoder();
   const rev = $('#dec-btn-reveal');
   if (rev) rev.onclick = () => revealInstaller();
+}
+
+/* ---------------- 版本更新 ---------------- */
+/* 检查走 GitHub Releases 的 update.json（latest 直链，不占 API 配额）。
+   节流、下载、SHA-256 校验、替换和回滚都在后端；这里只画状态、按状态给按钮。 */
+
+function updWhen(ts) {
+  if (!ts) return '';
+  const d = Date.now() / 1000 - Number(ts);
+  if (d < 60) return '刚刚';
+  if (d < 3600) return Math.round(d / 60) + ' 分钟前';
+  if (d < 86400) return Math.round(d / 3600) + ' 小时前';
+  return Math.round(d / 86400) + ' 天前';
+}
+
+function updPct(u) {
+  if (!u || !u.total) return 0;
+  return Math.max(0, Math.min(100, Math.round((u.received / u.total) * 100)));
+}
+
+function updPanelBodyHTML(u) {
+  u = u || {};
+  const btn = (id, cls, label) =>
+    `<button class="btn ${cls}" id="${id}" style="padding:7px 16px;font-size:13px">${label}</button>`;
+  const acts = inner => `<div class="setrow" style="gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px">${inner}</div>`;
+  const head = `<div class="setrow">
+      <span style="font-weight:800;font-size:14px">当前版本</span>
+      <span style="font-weight:900">v${esc(u.current || (state.cfg && state.cfg.version) || '')}</span>
+    </div>`;
+
+  if (!u.checked && !u.error) {
+    return head + `<p class="hint" style="margin:12px 0 0">正在检查有没有新版本…</p>`;
+  }
+  if (!u.has_update) {
+    const tip = u.error
+      ? '检查失败：' + esc(u.error)
+      : '已经是最新版本' + (u.checked_at ? '（上次检查 ' + updWhen(u.checked_at) + '）' : '');
+    return head + `<p class="hint" style="margin:12px 0 0${u.error ? ';color:var(--red)' : ''}">${tip}</p>` +
+      acts(btn('upd-check', 'btn-ghost', u.checking ? '检查中…' : '检查更新') + btn('upd-page', 'btn-ghost', '打开发布页'));
+  }
+
+  let mid = `<div class="setrow">
+      <span style="font-weight:800;font-size:14px">最新版本</span>
+      <span style="font-weight:900;color:var(--red)">v${esc(u.latest || '')}${u.size ? ' · ' + fmtSize(u.size) : ''}</span>
+    </div>`;
+  if (u.notes) mid += `<p class="hint" style="margin:10px 0 0">${esc(u.notes)}</p>`;
+
+  if (u.phase === 'downloading') {
+    const pct = updPct(u);
+    mid += `<div class="upd-bar"><i style="width:${pct}%"></i></div>
+      <p class="hint" style="margin:8px 0 0">正在下载 ${pct}% · ${fmtSize(u.received || 0)} / ${fmtSize(u.total || 0)}${u.speed ? ' · ' + fmtSize(u.speed) + '/s' : ''}</p>`;
+  } else if (u.phase === 'ready') {
+    mid += `<p class="hint" style="margin:10px 0 0">已下载并通过 SHA-256 校验，重启后生效。</p>`;
+  } else if (u.phase === 'applying') {
+    mid += `<p class="hint" style="margin:10px 0 0">正在替换程序文件…</p>`;
+  } else if (u.error) {
+    mid += `<p class="hint" style="margin:10px 0 0;color:var(--red)">${esc(u.error)}</p>`;
+  }
+
+  let row;
+  if (u.phase === 'downloading' || u.phase === 'applying') {
+    row = btn('upd-page', 'btn-ghost', '打开发布页');
+  } else if (u.phase === 'ready') {
+    row = btn('upd-apply', 'btn-yellow', '重启并更新') + btn('upd-page', 'btn-ghost', '打开发布页');
+  } else {
+    row = btn('upd-download', 'btn-yellow', u.error ? '重新下载' : '下载更新')
+      + btn('upd-check', 'btn-ghost', '重新检查')
+      + btn('upd-page', 'btn-ghost', '打开发布页');
+  }
+  return head + mid + acts(row);
+}
+
+function paintUpdPanel() {
+  const box = $('#upd-body');
+  if (!box) return;
+  box.innerHTML = updPanelBodyHTML(state.upd);
+  bindUpdBtns();
+}
+
+function bindUpdBtns() {
+  const c = $('#upd-check'); if (c) c.onclick = () => updCheck(true);
+  const d = $('#upd-download'); if (d) d.onclick = () => updDownload();
+  const a = $('#upd-apply'); if (a) a.onclick = () => updApply();
+  const p = $('#upd-page'); if (p) p.onclick = () => updOpenPage();
+}
+
+// 顶部那条「有新版本」提示条，跟解码器那条一样挂在滚动容器外面。
+function paintUpdBanner() {
+  const el = $('#upd-banner');
+  if (!el) return;
+  const u = state.upd;
+  if (!u || !u.has_update || (state.updSkip && state.updSkip === u.latest)) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return;
+  }
+  let text = `有新版本 v${esc(u.latest || '')} 可用（当前 v${esc(u.current || '')}）`;
+  let acts = '<button class="btn btn-yellow" id="upd-bn-go">立即更新</button>';
+  if (u.phase === 'downloading') {
+    text += ' · 下载中 ' + updPct(u) + '%';
+    acts = '<button class="btn btn-ghost" id="upd-bn-page">打开发布页</button>';
+  } else if (u.phase === 'ready') {
+    text += ' · 已下载';
+    acts = '<button class="btn btn-yellow" id="upd-bn-go">重启并更新</button>';
+  } else if (u.phase === 'applying') {
+    text += ' · 正在替换…';
+    acts = '';
+  } else if (u.error) {
+    text += ' · ' + esc(u.error);
+    acts = '<button class="btn btn-yellow" id="upd-bn-go">重新下载</button><button class="btn btn-ghost" id="upd-bn-page">发布页</button>';
+  }
+  el.innerHTML = `<span class="dec-icon">↑</span><p>${text}</p>
+    <div class="dec-acts">${acts}<button class="dec-close" id="upd-bn-close" title="先不管">✕</button></div>`;
+  el.classList.remove('hidden');
+
+  const go = $('#upd-bn-go');
+  if (go) go.onclick = () => {
+    const cur = state.upd || {};
+    if (cur.phase === 'ready') updApply(); else updDownload();
+  };
+  const pg = $('#upd-bn-page');
+  if (pg) pg.onclick = () => updOpenPage();
+  const cl = $('#upd-bn-close');
+  if (cl) cl.onclick = () => { state.updSkip = (state.upd && state.upd.latest) || ''; paintUpdBanner(); };
+}
+
+async function updCheck(force) {
+  try {
+    state.upd = await api('/api/update/check', {
+      method: 'POST',
+      body: JSON.stringify({ force: !!force }),
+      timeout: force ? 16000 : 12000,
+    });
+  } catch (e) {
+    state.upd = Object.assign({ checked: true }, state.upd || {}, { error: e.message || '检查失败', checking: false });
+  }
+  paintUpdPanel();
+  paintUpdBanner();
+  if (state.upd && state.upd.phase === 'downloading') updPollStart();
+  return state.upd;
+}
+
+async function updDownload() {
+  try {
+    state.upd = await api('/api/update/download', { method: 'POST' });
+  } catch (e) {
+    toast('下载失败：' + e.message, 4200);
+    return;
+  }
+  paintUpdPanel();
+  paintUpdBanner();
+  updPollStart();
+}
+
+async function updApply() {
+  $('#veil-text').textContent = '正在替换程序并重启…';
+  $('#veil').classList.remove('hidden');
+  try {
+    await api('/api/update/apply', { method: 'POST', timeout: 15000 });
+  } catch (e) {
+    $('#veil').classList.add('hidden');
+    toast('更新失败：' + e.message, 4600);
+    return;
+  }
+  // 正常情况下这个窗口会被新进程顶掉。失败时后端把 phase 置成 error，得把遮罩收起来。
+  const t0 = Date.now();
+  const timer = setInterval(async () => {
+    let u = null;
+    try { u = await api('/api/update'); } catch (e) { clearInterval(timer); return; }
+    state.upd = u;
+    if (u && u.phase === 'error') {
+      clearInterval(timer);
+      $('#veil').classList.add('hidden');
+      paintUpdPanel();
+      paintUpdBanner();
+      toast('更新失败：' + (u.error || '未知原因'), 5200);
+      return;
+    }
+    if (Date.now() - t0 > 8000) clearInterval(timer);
+  }, 500);
+}
+
+async function updOpenPage() {
+  try { await api('/api/update/page', { method: 'POST' }); }
+  catch (e) { toast('打不开浏览器：' + e.message, 4200); }
+}
+
+function updPollStart() {
+  updPollStop();
+  state.updPoll = setInterval(async () => {
+    try { state.upd = await api('/api/update'); }
+    catch (e) { updPollStop(); return; }
+    paintUpdPanel();
+    paintUpdBanner();
+    if (!state.upd || state.upd.phase !== 'downloading') updPollStop();
+  }, 700);
+}
+
+function updPollStop() {
+  if (state.updPoll) { clearInterval(state.updPoll); state.updPoll = 0; }
 }
 
 function setDecBusy(on, label) {
@@ -3359,6 +3572,8 @@ bindPlayer();
     $('#rail-version').textContent = 'v' + (cfg.version || '1.0');
   } catch (e) {}
   loadDecoder(); // 后台查，别拦着首屏
+  // 启动 10 秒后再查更新：不在启动路径上，网络慢的时候也拖不住首屏。
+  setTimeout(() => { updCheck(false).catch(() => {}); }, 10000);
   if (!location.hash) location.hash = '#/home';
   route();
 })();
