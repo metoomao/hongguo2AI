@@ -7,6 +7,26 @@
 dist/红果小剧场.exe      ← 双击就能用，不需要安装
 ```
 
+## 下载
+
+最新版在 [Releases](https://github.com/metoomao/hongguo2AI/releases/latest)：
+
+| 文件 | 说明 |
+|---|---|
+| `HongguoTheatre.exe` | 主程序（即 `红果小剧场.exe`），免安装，9.1 MB |
+| `HEVC-VideoExtension-x64.appx` | HEVC 解码器，只在画面全黑 / 有声音没画面时需要 |
+| `update.json` | 版本清单：版本号、大小、SHA-256、下载直链 |
+
+三条固定直链（走 `latest` 重定向，不占 API 配额，可以直接拿来写自动更新）：
+
+```
+https://github.com/metoomao/hongguo2AI/releases/latest/download/HongguoTheatre.exe
+https://github.com/metoomao/hongguo2AI/releases/latest/download/HEVC-VideoExtension-x64.appx
+https://github.com/metoomao/hongguo2AI/releases/latest/download/update.json
+```
+
+> GitHub 会把 Release 附件名里的非 ASCII 字符过滤掉（`红果小剧场.exe` 会被存成 `default.exe`），所以附件统一用 ASCII 名。下载后改回 `红果小剧场.exe` 更顺手，不改也能跑。
+
 ## 能做什么
 
 - **首页**：推荐 / 爆款 / 热榜 三个标签页，卡片瀑布，滚到底自动翻页且只在末尾追加新卡片、不刷新已有内容，滚动条停在原处不会跳（追剧在左侧导航）
