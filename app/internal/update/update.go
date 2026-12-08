@@ -868,8 +868,8 @@ func netErrText(err error) string {
 		return "连不上 GitHub（超时），过一会儿再试"
 	case strings.Contains(msg, "no such host"):
 		return "解析不了 github.com，检查一下网络或代理"
-	case strings.Contains(msg, "connection refused"), strings.Contains(msg, "reset by peer"):
-		return "连接被中断了，过一会儿再试"
+	case strings.Contains(msg, "refused"), strings.Contains(msg, "reset by peer"), strings.Contains(msg, "EOF"):
+		return "连不上 GitHub，检查一下网络或代理（部分网络需要走代理）"
 	}
 	var nerr net.Error
 	if errors.As(err, &nerr) && nerr.Timeout() {

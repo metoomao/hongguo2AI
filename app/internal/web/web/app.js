@@ -1937,7 +1937,7 @@ function paintUpdBanner() {
     acts = '<button class="btn btn-yellow" id="upd-bn-go">重新下载</button><button class="btn btn-ghost" id="upd-bn-page">发布页</button>';
   }
   el.innerHTML = `<span class="dec-icon">↑</span><p>${text}</p>
-    <div class="dec-acts">${acts}<button class="dec-close" id="upd-bn-close" title="先不管">✕</button></div>`;
+    <div class="dec-acts">${acts}${u.force ? '' : '<button class="dec-close" id="upd-bn-close" title="先不管">✕</button>'}</div>`;
   el.classList.remove('hidden');
 
   const go = $('#upd-bn-go');
