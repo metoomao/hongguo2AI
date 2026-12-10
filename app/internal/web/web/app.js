@@ -18,6 +18,8 @@ const state = {
   upd: null,       // 版本更新状态快照（/api/update）
   updPoll: 0,      // 下载期间轮询进度的定时器
   updSkip: '',     // 用户点过「先不管」的那个版本号：本次运行不再弹提示条
+  account: { logged_in: false, name: '', avatar: '' }, // 红果账号登录态
+  qrPoll: 0,       // 扫码轮询定时器
 };
 
 const QUALITIES = ['1080p', '720p', '540p', '480p', '360p'];
@@ -1410,6 +1412,110 @@ function fmtCount(n) {
   return String(n);
 }
 
+/* ---------------- 账号登录 ---------------- */
+async function loadAccount() {
+  try {
+    state.account = await api('/api/account/me');
+  } catch (e) { /* keep old */ }
+}
+
+function accountPanelHTML() {
+  const a = state.account || {};
+  if (a.logged_in) {
+    return `<div class="panel">
+      <h3>红果账号</h3>
+      <div class="setrow" style="align-items:center">
+        <span style="font-weight:800;font-size:14px">当前账号</span>
+        ${a.avatar ? `<img src="${esc(a.avatar)}" alt="" style="width:34px;height:34px;border-radius:50%;border:2px solid var(--ink);margin-left:10px;object-fit:cover" onerror="this.style.display='none'">` : ''}
+        <span style="font-weight:900;margin-left:8px">${esc(a.name || '红果用户')}</span>
+      </div>
+      <p class="hint">登录状态下，追剧与观看记录和红果云端双向同步：这里点的「追剧」手机 App 里也能看到，App 里追的剧登录后会自动出现在这里。</p>
+      <div class="setrow">
+        <span style="font-weight:800;font-size:14px">云端同步</span>
+        <button class="btn btn-ghost" id="acct-sync" style="padding:7px 16px;font-size:13px">立即同步</button>
+      </div>
+      <div class="setrow">
+        <span style="font-weight:800;font-size:14px">退出登录</span>
+        <button class="btn btn-ghost" id="acct-logout" style="padding:7px 16px;font-size:13px">退出</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="panel">
+    <h3>红果账号</h3>
+    <p class="hint">现在用的是免登录模式：追剧和观看记录只存在本机。登录红果账号后，两边云端双向同步——手机上追的剧，登录后自动出现在「追剧」页。</p>
+    <div class="setrow">
+      <span style="font-weight:800;font-size:14px">登录</span>
+      <button class="btn btn-yellow" id="acct-login" style="padding:7px 16px;font-size:13px">扫码登录</button>
+    </div>
+  </div>`;
+}
+
+function bindAccountPanel() {
+  const login = $('#acct-login');
+  if (login) login.onclick = () => openLoginDialog();
+  const sync = $('#acct-sync');
+  if (sync) sync.onclick = async () => {
+    sync.disabled = true; sync.textContent = '同步中…';
+    try {
+      state.lib = await api('/api/account/sync', { method: 'POST' });
+      toast('云端数据已同步');
+    } catch (e) { toast(e.message); }
+    sync.disabled = false; sync.textContent = '立即同步';
+    if (location.hash === '#/library') renderLibrary();
+  };
+  const out = $('#acct-logout');
+  if (out) out.onclick = async () => {
+    state.lib = await api('/api/account/logout', { method: 'POST' });
+    state.account = { logged_in: false, name: '', avatar: '' };
+    toast('已退出登录，本地追剧保留');
+    if (location.hash === '#/settings') renderSettings();
+  };
+}
+
+// 登录态刷新后，只替换设置页第一块（账号面板），不整页重建。
+function refreshAccountPanel() {
+  const panel = document.querySelector('#view .panel');
+  if (!panel) return;
+  panel.outerHTML = accountPanelHTML();
+  bindAccountPanel();
+}
+
+let loginToken = '';
+let loginMode = 'qr';
+
+// 登录弹窗：扫码 / 短信两种方式。
+function openLoginDialog() {
+  openDialog('登录红果账号', `
+    <p class="hint">下方是红果官网的登录页（本地反代）：用<strong>红果 App 扫一扫</strong>扫页面上的二维码，
+    在手机上确认登录。人机验证、滑块都走官方页面。登录成功后这个弹窗自动关闭，
+    追剧和观看记录自动和云端对齐。</p>
+    <div style="text-align:center;margin:14px 0">
+      <iframe id="official-frame" src="" style="width:100%;max-width:760px;height:600px;border:2px solid var(--ink);border-radius:16px;background:#fff"></iframe>
+    </div>
+    <p class="hint" id="official-tip" style="text-align:center">正在打开官网登录页…</p>`, async (root) => {
+    let officialURL = '';
+    try { officialURL = (await api('/api/account/official')).url || ''; } catch (e) {}
+    const frame = $('#official-frame');
+    const tip = $('#official-tip');
+    if (!officialURL || !frame) {
+      if (tip) tip.textContent = '官网反代未就绪，请稍后再试';
+      return;
+    }
+    frame.src = officialURL;
+    if (tip) tip.textContent = '在下方网页里点「登录」，用红果 App 扫码';
+    clearInterval(state.qrPoll);
+    state.qrPoll = setInterval(async () => {
+      let r;
+      try { r = await api('/api/account/me'); } catch (e) { return; }
+      if (!r.logged_in) return;
+      clearInterval(state.qrPoll);
+      const merged = await api('/api/account/sync', { method: 'POST' }).catch(() => null);
+      state.lib = merged || state.lib;
+      finishLogin({ user: { name: r.name, avatar: r.avatar } });
+    }, 2000);
+  });
+}
+
 /* ---------------- 追剧 ---------------- */
 async function loadLibrary() {
   try {
@@ -1430,7 +1536,7 @@ async function renderLibrary() {
     <div class="page-head">
       <div>
         <h1 class="page-title"><span class="hl">我的追剧</span> 📌</h1>
-        <p class="page-sub">${f.length} 部在追 · ${h.length} 部看过</p>
+        <p class="page-sub">${f.length} 部在追 · ${h.length} 部看过${state.account.logged_in ? ' · ☁️ 已登录，云端同步中' : ''}</p>
       </div>
       ${h.length ? '<button class="btn btn-ghost" id="clear-hist">清空观看记录</button>' : ''}
     </div>
@@ -1474,6 +1580,7 @@ async function renderSettings() {
   // 串着 await 就等于「点了设置，界面半天不动」。先用上一次的快照顶上，回来再补。
   $('#view').innerHTML = settingsHTML(st, state.cfg, state.dec);
   bindSettings(st);
+  bindAccountPanel();
 
   // 三件事并行；谁先回来补谁那一块，页面本身已经能点能滚了。
   loadLibrary().then(() => {
@@ -1494,6 +1601,8 @@ async function renderSettings() {
   }).catch(() => {});
   loadDecoder().then(() => { if ($('#dec-body')) paintDecPanel(); });
   api('/api/config').then(c => { state.cfg = c; patchSettingsStats(); }).catch(() => {});
+  // 账号登录态：登录/退出后设置页要能切换面板。
+  loadAccount().then(refreshAccountPanel).catch(() => {});
   // 版本：先用内存快照画，再后台查一次（6 小时内直接吃缓存，不会每次都回源）
   api('/api/update').then(u => { state.upd = u; paintUpdPanel(); paintUpdBanner(); }).catch(() => {});
   updCheck(false).catch(() => {});
@@ -1509,6 +1618,8 @@ function settingsHTML(st, cfg, d) {
         <p class="page-sub">播放偏好与本地缓存</p>
       </div>
     </div>
+
+    ${accountPanelHTML()}
 
     <div class="panel">
       <h3>清晰度</h3>
@@ -2519,11 +2630,12 @@ function playSrc(key) {
   scheduleHide();
 }
 
-function showLoading(on, text, progress) {
+function showLoading(on, text, progress, sub) {
   const el = $('#player-loading');
   el.classList.toggle('hidden', !on);
   if (!on) return;
   if (text) $('#loading-text').textContent = text;
+  $('#loading-sub').textContent = sub || '首次播放要下载并解密，稍等几秒';
   const p = Math.max(0, Math.min(1, progress || 0));
   $('#ring-fg').style.strokeDashoffset = String(113 * (1 - p));
 }
@@ -3277,7 +3389,9 @@ function scheduleHide() {
     const video = $('#video');
     const epsOpen = $('#fs-eps') && !$('#fs-eps').classList.contains('hidden');
     const dmOpen = $('#dm-panel') && !$('#dm-panel').classList.contains('hidden');
-    if (video && !video.paused && !epsOpen && !dmOpen) shell.classList.add('hide-ui');
+    const pbar = $('#pbar');
+    const scrubbing = pbar && pbar.classList.contains('scrubbing');
+    if (video && !video.paused && !epsOpen && !dmOpen && !scrubbing) shell.classList.add('hide-ui');
   }, 2600);
 }
 
@@ -3403,20 +3517,100 @@ function bindPlayer() {
     applyVolume(P.volume + (e.deltaY < 0 ? 0.05 : -0.05), false, true);
   }, { passive: false });
 
-  const bar = $('#pbar');
-  const seek = e => {
-    const r = bar.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-    if (video.duration) video.currentTime = ratio * video.duration;
+  // 拖到没补过数据的位置时要等后端从 CDN 把新位置拉回来，这期间浏览器只发
+  // waiting、画面纹丝不动，看起来就像卡死了。超过 400ms 还没恢复才提示，
+  // 避免正常补块时闪来闪去。
+  let bufTimer = 0;
+  const bufOn = () => {
+    if (!P.open || video.error) return;
+    clearTimeout(bufTimer);
+    bufTimer = setTimeout(() => {
+      // 拖动中别用遮罩盖住进度条，松手后 endScrub 会再补一次提示。
+      if (bar.classList.contains('scrubbing')) return;
+      if (!video.paused && video.readyState < 3) showLoading(true, '正在缓冲…', 0.03, '已拖到新位置，正在取这一段的数据');
+    }, 400);
   };
-  bar.onclick = seek;
+  const bufOff = () => {
+    clearTimeout(bufTimer);
+    const el = $('#player-loading');
+    if (el && !el.classList.contains('hidden') && $('#loading-text').textContent === '正在缓冲…') showLoading(false);
+  };
+  video.addEventListener('waiting', bufOn);
+  video.addEventListener('stalled', bufOn);
+  video.addEventListener('playing', bufOff);
+  video.addEventListener('timeupdate', () => { if (video.readyState >= 3) bufOff(); });
+
+  // 进度条：点击和拖动都算，拖的过程中按 180ms 节流真正 seek，
+  // 既能实时预览画面，又不会每一帧都向后端发一次 Range。
+  const bar = $('#pbar');
+  let scrubbing = false;
+  let lastRatio = 0;
+  let lastSeekAt = 0;
+  const ratioAt = e => {
+    const r = bar.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+  };
+  const paintBar = ratio => {
+    const dur = Number.isFinite(video.duration) ? video.duration : 0;
+    $('#pbar-fill').style.width = ratio * 100 + '%';
+    $('#pbar-knob').style.left = ratio * 100 + '%';
+    $('#ptime').textContent = fmtTime(ratio * dur) + ' / ' + fmtTime(dur);
+  };
+  const seekTo = ratio => {
+    const dur = video.duration;
+    if (!Number.isFinite(dur) || dur <= 0) return;
+    video.currentTime = ratio * dur;
+  };
+  bar.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!P.open || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    e.preventDefault();
+    scrubbing = true;
+    clearTimeout(P.hideTimer);
+    $('#player').classList.remove('hide-ui');
+    bar.classList.add('scrubbing');
+    try { bar.setPointerCapture(e.pointerId); } catch (err) {}
+    lastRatio = ratioAt(e);
+    paintBar(lastRatio);
+    seekTo(lastRatio);
+    lastSeekAt = performance.now();
+  });
+  bar.addEventListener('pointermove', e => {
+    if (!scrubbing) return;
+    lastRatio = ratioAt(e);
+    paintBar(lastRatio);
+    const now = performance.now();
+    if (now - lastSeekAt > 180) {
+      lastSeekAt = now;
+      // 拖到最右端先不提交，免得拖动路上就触发 ended 连播；松手时再落位。
+      if (lastRatio < 1) seekTo(lastRatio);
+    }
+  });
+  const endScrub = e => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    bar.classList.remove('scrubbing');
+    try { bar.releasePointerCapture(e.pointerId); } catch (err) {}
+    // 松手落在进度条上时以松手位置为准；指针被系统取消则用最后一次的位置。
+    if (e.type === 'pointerup') lastRatio = ratioAt(e);
+    paintBar(lastRatio);
+    seekTo(lastRatio);
+    // 拖到的位置可能还没补好，松手后卡住也要有提示。
+    bufOn();
+    scheduleHide();
+  };
+  bar.addEventListener('pointerup', endScrub);
+  bar.addEventListener('pointercancel', endScrub);
 
   video.addEventListener('timeupdate', () => {
     if (!video.duration) return;
     const p = (video.currentTime / video.duration) * 100;
-    $('#pbar-fill').style.width = p + '%';
-    $('#pbar-knob').style.left = p + '%';
-    $('#ptime').textContent = fmtTime(video.currentTime) + ' / ' + fmtTime(video.duration);
+    // 拖动中进度条跟手，别让 timeupdate 把画面拉回旧位置。
+    if (!scrubbing) {
+      $('#pbar-fill').style.width = p + '%';
+      $('#pbar-knob').style.left = p + '%';
+      $('#ptime').textContent = fmtTime(video.currentTime) + ' / ' + fmtTime(video.duration);
+    }
     emitDanmaku(video.currentTime);
     // 快看完时预取下一集
     if (p > 62 && p < 64 && P.series) {
@@ -3557,7 +3751,11 @@ function openDialog(title, bodyHTML, after) {
   $('#dlg-close').onclick = closeDialog;
   if (after) after($('#dlg-body'));
 }
-function closeDialog() { $('#dialog').classList.add('hidden'); $('#dialog').innerHTML = ''; }
+function closeDialog() {
+  clearInterval(state.qrPoll);
+  $('#dialog').classList.add('hidden');
+  $('#dialog').innerHTML = '';
+}
 
 /* ---------------- 启动 ---------------- */
 window.addEventListener('hashchange', route);
@@ -3566,6 +3764,7 @@ bindPlayer();
 
 (async function boot() {
   await loadLibrary();
+  loadAccount().catch(() => {});
   try {
     const cfg = await api('/api/config');
     state.cfg = cfg;

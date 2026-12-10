@@ -8,14 +8,15 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"runtime/debug"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
 
 	webview2 "github.com/jchv/go-webview2"
 
+	"hongguo-pc/internal/account"
 	"hongguo-pc/internal/hg"
 	"hongguo-pc/internal/media"
 	"hongguo-pc/internal/native"
@@ -25,7 +26,7 @@ import (
 	"hongguo-pc/internal/web"
 )
 
-const version = "1.1.1"
+const version = "1.1.2"
 
 func main() {
 	route := ""
@@ -87,7 +88,6 @@ func main() {
 	logger := log.New(logOut, "[hongguo] ", log.LstdFlags)
 	logger.Println("启动", version, "debug =", debug, "port =", "随机")
 
-
 	hgClient, err := hg.New(filepath.Join(dataDir, "anonymous.json"))
 	if err != nil {
 		fatalBox("初始化红果客户端失败：" + err.Error())
@@ -100,6 +100,12 @@ func main() {
 	}
 	mm := media.New(filepath.Join(cacheDir, "media"), hgClient, int64(st.Settings().CacheMB)<<20)
 	listCache := store.OpenListCache(filepath.Join(dataDir, "lists.json"))
+	// 账号登录态：登录后追剧与观看历史双向同步到红果云端。
+	accMgr := account.NewManager(filepath.Join(dataDir, "anonymous.json"), filepath.Join(dataDir, "account.json"))
+	accMgr.Load()
+	accMgr.SetLogger(func(format string, args ...any) {
+		logger.Printf(format, args...)
+	})
 	webFS := web.FS()
 
 	// 版本更新：清单和下载好的 exe 都放在 dataDir/update 下。
@@ -116,10 +122,28 @@ func main() {
 	// 上次更新替换留下的 .old：能删就说明老进程已经退干净了。
 	update.Cleanup("")
 
+	// 官网登录反代：独立端口，只代理 /passport/*（登录态 cookie 改写 + 二维码伪造）。
+	official, err := account.NewOfficialProxy(accMgr, "https://hongguoduanju.com/")
+	if err != nil {
+		logger.Println("官网反代初始化失败：", err)
+	}
+	lnOfficial, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		logger.Println("官网反代端口失败：", err)
+	} else {
+		go http.Serve(lnOfficial, official)
+	}
 	srv := &server.Server{
-		HG:      hgClient,
-		Media:   mm,
-		Store:   st,
+		HG:    hgClient,
+		Media: mm,
+		Store: st,
+		Acc:   accMgr,
+		OfficialURL: func() string {
+			if lnOfficial == nil {
+				return ""
+			}
+			return "http://" + lnOfficial.Addr().String() + "/"
+		}(),
 		Web:     webFS,
 		Cover:   filepath.Join(cacheDir, "covers"),
 		Version: version,

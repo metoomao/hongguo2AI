@@ -36,8 +36,8 @@ type Settings struct {
 	AutoNext bool    `json:"auto_next"`
 	Volume   float64 `json:"volume"`
 	// Muted 静音开关：和 Volume 分开存，静音后取消静音才能回到原来那一格。
-	Muted   bool    `json:"muted"`
-	CacheMB int     `json:"cache_mb"`
+	Muted   bool `json:"muted"`
+	CacheMB int  `json:"cache_mb"`
 	// Speed 播放倍速（0.5 ~ 3.0），1 表示原速；0 视为没设置过
 	Speed float64 `json:"speed"`
 	// 弹幕：开关、密度档位（0 满屏 ~ 4 极简）、显示区域、字号
@@ -211,6 +211,32 @@ func (s *Store) Progress(h History) {
 				s.d.Follows[i].Cover = h.Cover
 			}
 		}
+	}
+	s.save()
+}
+
+// MergeHistory 把云端拉回的历史并进来：同剧取时间新的那条，云端独有的补进来。
+func (s *Store) MergeHistory(in []History) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, h := range in {
+		found := false
+		for i := range s.d.History {
+			if s.d.History[i].SeriesID == h.SeriesID {
+				found = true
+				if h.At >= s.d.History[i].At {
+					s.d.History[i] = h
+				}
+				break
+			}
+		}
+		if !found {
+			s.d.History = append(s.d.History, h)
+		}
+	}
+	sort.Slice(s.d.History, func(i, j int) bool { return s.d.History[i].At > s.d.History[j].At })
+	if len(s.d.History) > 60 {
+		s.d.History = s.d.History[:60]
 	}
 	s.save()
 }

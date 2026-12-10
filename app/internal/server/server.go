@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"hongguo-pc/internal/account"
 	"hongguo-pc/internal/hg"
 	"hongguo-pc/internal/media"
 	"hongguo-pc/internal/store"
@@ -35,6 +36,13 @@ type Server struct {
 	// 两者都由 main 注入，nil 时相关接口返回 501。
 	Update *update.Client
 	Quit   func(code int)
+
+	// Acc 是账号登录态管理；登录后追剧与观看历史双向同步到红果云端。
+	Acc *account.Manager
+	// AccSessions 是进行中的登录流程（扫码 / 短信）。
+	AccSessions *accountSessions
+	// OfficialURL 是官网登录反代地址（独立端口）；登录弹窗的 iframe 用。
+	OfficialURL string
 
 	// 封面代理的运行时状态（惰性初始化，见 cover.go）：
 	// 专用连接池、解码限流、同 key 抓取去重。
@@ -81,6 +89,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/update/download", s.handleUpdateDownload)
 	mux.HandleFunc("/api/update/apply", s.handleUpdateApply)
 	mux.HandleFunc("/api/update/page", s.handleUpdatePage)
+	s.accountRoute(mux)
 	mux.HandleFunc("/media", s.handleMedia)
 	mux.HandleFunc("/cover", s.handleCover)
 	mux.Handle("/", s.staticHandler())
@@ -410,6 +419,17 @@ func (s *Server) handleProgress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Store.Progress(h)
+	// 登录了就把进度推上云端（内部按 30 秒限流）。
+	if s.Acc != nil && s.Acc.Syncable() {
+		s.Acc.PushProgress(r.Context(), account.CloudProgress{
+			SeriesID: h.SeriesID,
+			EpID:     h.EpID,
+			EpNum:    h.EpNum,
+			Pos:      h.Pos,
+			Dur:      h.Dur,
+			At:       h.At,
+		}, 0, false)
+	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -423,7 +443,12 @@ func (s *Server) handleFollow(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad json")
 		return
 	}
-	writeJSON(w, 200, s.Store.Follow(f))
+	list := s.Store.Follow(f)
+	// 登录了就把追剧推上云端，失败只写日志（本地已落盘，下次同步再试）。
+	if s.Acc != nil && s.Acc.Syncable() {
+		s.Acc.SetFavorite(r.Context(), f.SeriesID, true)
+	}
+	writeJSON(w, 200, list)
 }
 
 func (s *Server) handleUnfollow(w http.ResponseWriter, r *http.Request) {
@@ -435,7 +460,12 @@ func (s *Server) handleUnfollow(w http.ResponseWriter, r *http.Request) {
 		ID string `json:"id"`
 	}
 	json.NewDecoder(r.Body).Decode(&f)
-	writeJSON(w, 200, s.Store.Unfollow(f.ID))
+	list := s.Store.Unfollow(f.ID)
+	// 登录了就把取消追剧推上云端，失败只写日志。
+	if s.Acc != nil && s.Acc.Syncable() {
+		s.Acc.SetFavorite(r.Context(), f.ID, false)
+	}
+	writeJSON(w, 200, list)
 }
 
 func (s *Server) handleRemoveHistory(w http.ResponseWriter, r *http.Request) {
@@ -510,7 +540,7 @@ func (s *Server) handleMedia(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var coverHosts = []string{"fqnovelpic.com", "snssdk.com", "byteimg.com", "pstatp.com", "qidian.com"}
+var coverHosts = []string{"fqnovelpic.com", "snssdk.com", "byteimg.com", "pstatp.com", "qidian.com", "novelmm.com", "zhangmen.com", "douyinpic.com"}
 
 func allowedCoverHost(host string) bool {
 	for _, h := range coverHosts {

@@ -571,7 +571,9 @@ body{
   background:linear-gradient(0deg,rgba(10,8,6,.9),rgba(10,8,6,.45) 60%,transparent);
   transition:opacity .2s;
 }
-.pbar{position:relative;height:14px;display:flex;align-items:center;cursor:pointer}
+.pbar{position:relative;height:14px;display:flex;align-items:center;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.pbar.scrubbing{cursor:grabbing}
+.pbar.scrubbing .pbar-knob{transform:scale(1.15)}
 .pbar::before{content:"";position:absolute;left:0;right:0;height:6px;border-radius:99px;background:rgba(255,255,255,.22)}
 .pbar-fill{position:relative;height:6px;border-radius:99px;background:var(--red);width:0%}
 .pbar-knob{position:absolute;top:50%;translate:0 -50%;width:15px;height:15px;border-radius:99px;background:#fff;border:3px solid var(--red);left:0;box-shadow:0 0 0 3px rgba(0,0,0,.25)}
@@ -758,7 +760,7 @@ body.hide-ui .player-bar,body.hide-ui .player-top{opacity:0;pointer-events:none}
 .dialog{position:fixed;inset:0;z-index:80;background:rgba(20,17,13,.5);display:grid;place-items:center;backdrop-filter:blur(2px)}
 .dialog-card{
   background:var(--paper-2);border:var(--line);border-radius:22px;box-shadow:8px 8px 0 var(--ink);
-  padding:26px;max-width:520px;width:calc(100vw - 80px);
+  padding:26px;max-width:860px;width:calc(100vw - 80px);
 }
 .dialog-card h3{margin:0 0 10px;font-size:19px;font-weight:900}
 .dialog-card p{margin:0 0 18px;font-size:14px;line-height:1.75;color:#3B342C;font-weight:600}

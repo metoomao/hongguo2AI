@@ -49,6 +49,10 @@ const (
 	// 之后每段 8MB，减少 CDN 往返，一次能顶几十秒播放。
 	streamFirstSpan = int64(2 << 20)
 	streamNextSpan  = int64(8 << 20)
+
+	// 单轮补块的总时限。补块是「持锁 + 网络拉取」，CDN 半路不回包时
+	// 没有时限就一直攥着锁，同一集的拖动、续播全部排在后面。
+	streamFillTimeout = 25 * time.Second
 )
 
 // streamPlan 描述一个分集的流式代理计划。
@@ -67,6 +71,37 @@ type streamPlan struct {
 	contentKey         []byte
 
 	duration int
+
+	// 补块串行化与「最新请求优先」：拖进度条会同时产生好几轮补块，
+	// 旧连接（浏览器已经放弃）的补块却还按老位置 8MB 地拉，新位置只能
+	// 排队等它，看起来就是点了进度条半天不动。新的补块和正在补的区间
+	// 不重叠时把上一轮取消掉，锁会立刻让给新请求。
+	fillMu       sync.Mutex
+	fillGen      uint64
+	fillStop     context.CancelFunc
+	fillS, fillE int64
+}
+
+// beginFill 登记一轮新的补块，返回自己的序号供 endFill 清理。
+func (p *streamPlan) beginFill(cancel context.CancelFunc, s, e int64) uint64 {
+	p.fillMu.Lock()
+	defer p.fillMu.Unlock()
+	// 只在区间不重叠时顶掉：同一段数据等它补完即可，取消重拉反而更慢。
+	if p.fillStop != nil && (e < p.fillS || s > p.fillE) {
+		p.fillStop()
+	}
+	p.fillGen++
+	p.fillStop = cancel
+	p.fillS, p.fillE = s, e
+	return p.fillGen
+}
+
+func (p *streamPlan) endFill(gen uint64) {
+	p.fillMu.Lock()
+	if p.fillGen == gen {
+		p.fillStop = nil
+	}
+	p.fillMu.Unlock()
 }
 
 // streamMeta 是磁盘缓存位图：Blocks[i] == '1' 表示第 i 块已完整落盘。
@@ -220,6 +255,11 @@ func (m *Manager) fetchWindow(ctx context.Context, plan *streamPlan, start, end 
 	buf, err := m.tryFetch(ctx, plan, start, end)
 	if err == nil {
 		return buf, nil
+	}
+	// 取消（客户端走了、拖动顶掉了、补块超时）不是链接失效，别再解析一遍
+	// 播放地址——那既帮不上忙，还会让已经废弃的请求继续占着补块锁。
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	if rerr := m.refreshPlan(ctx, plan); rerr != nil {
 		return nil, err
@@ -627,10 +667,24 @@ func (m *Manager) serveStream(w http.ResponseWriter, r *http.Request, plan *stre
 // 请求时，避免重复下载同一块、也避免两份 meta 互相覆盖。但写响应绝不能
 // 占着这把锁——弱网或用户拖走进度条后旧连接还在慢慢读，会把后面所有请求
 // 堵死。磁盘写入用 pwrite、读取用 pread，同一个文件句柄并发是安全的。
-func (m *Manager) fillSpan(ctx context.Context, plan *streamPlan, f *os.File, s, e int64) error {
+//
+// 两点保证拖动进度条的响应速度：
+//   - 新补块顶掉旧补块：浏览器拖动后旧连接已经没人要了，只要它正在补的
+//     区间和新位置不重叠就取消它，锁立即让给新位置；排队期间被顶掉的
+//     请求在拿到锁后直接返回，不再白拉。
+//   - 单轮补块有总时限：CDN 半路卡住时到点就退，不会永远占着锁。
+func (m *Manager) fillSpan(parent context.Context, plan *streamPlan, f *os.File, s, e int64) error {
+	ctx, cancel := context.WithTimeout(parent, streamFillTimeout)
+	defer cancel()
+	gen := plan.beginFill(cancel, s, e)
+	defer plan.endFill(gen)
+
 	lock := m.streamLock(plan.key)
 	lock.Lock()
 	defer lock.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	meta := m.loadMeta(plan.key, plan.total)
 	return m.fillRange(ctx, plan, meta, f, s, e)
 }

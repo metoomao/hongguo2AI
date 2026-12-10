@@ -28,12 +28,12 @@ type rect struct {
 
 // windowPlacement 与 Win32 WINDOWPLACEMENT 内存布局一致。
 type windowPlacement struct {
-	Length            uint32
-	Flags             uint32
-	ShowCmd           uint32
-	PtMinPosition     point
-	PtMaxPosition     point
-	RcNormalPosition  rect
+	Length           uint32
+	Flags            uint32
+	ShowCmd          uint32
+	PtMinPosition    point
+	PtMaxPosition    point
+	RcNormalPosition rect
 }
 
 // Fullscreen 在 WebView2 窗口上切换无边框全屏。
@@ -105,4 +105,12 @@ func (f *Fullscreen) IsOn() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.on
+}
+
+// Maximize 把窗口拉满（SW_MAXIMIZE=3）。官网登录窗口用。
+func Maximize(hwnd unsafe.Pointer) {
+	if hwnd == nil {
+		return
+	}
+	procShowWindow.Call(uintptr(hwnd), 3)
 }
